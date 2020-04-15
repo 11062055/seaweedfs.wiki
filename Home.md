@@ -32,7 +32,7 @@ raft 和 etcd 起的作用。
 
    raft 和 etcd 和 leveldb 和 grpc 和 protobuffer 和 kafka 等
 
-### 关键流程
+### 关键流程(待写)
 
 怎样选取 leader master
 
