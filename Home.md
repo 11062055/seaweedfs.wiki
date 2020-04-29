@@ -1,7 +1,11 @@
 # 详解: 原理 和 代码
 
+```
+```
+
 ## 说明
 
+```
 本仓库的 master 同步原项目的 master 分支.
 
 本仓库的 dev_note 分支对源码进行分析和注释。
@@ -11,32 +15,38 @@ git diff dev_note master 可查看所有注释。
 git diff dev_note master 只新增额外注释。
 
 所有注释以三个斜杠开始 '///', 以区别和查询。
+```
 
 ## 简介
 
+```
 seaweedfs 是一个应用层的分布式文件系统, 支
 
 持海量数据(只受限于磁盘大小), 支持动态热扩容。
 
 支持多数据中心多机架, 支持数据的异地灾备冗余。
+```
 
 ## 原理
 
+```
+```
+
 ### 部署
 
-
+```
 物理分层。Master Servers -> Volume Servers( DC \ Rack)
+```
 
-
-
+```
 Volume Servers 分布在不同数据中心 (DC) 不同机架 (Rack) 上.
 
 上面保存了各个文件的数据和元信息, 且同一个文件可在多个 Volume
 
 Servers 上保存多份, 具体的备份规则可以自己定义.
+```
 
-
-
+```
 Master Servers(奇数个), 通过 raft 选出一个 Leader Master,
 
 Leader Master 保存整个 Volume Servers 的拓扑信息, 结构如下:
@@ -51,14 +61,14 @@ Node 上的所有 Volume 信息. 但是,我们也需要根据一个 Volume 去
 
 Topology -> Collection -> VolumeLayout-> Data Node List
 
-其中, Collection 对 VolumeLayout 的组织是按备份方式分类区分的,
+其中, Collection 对 VolumeLayout 的组织是按备份方式分类区分,
 
-VolumeLayout 保存每个 Volume Id 到其具体位置Data Node List的
+VolumeLayout 保存每个 Volume Id 到其具体位置Data Node List
 
-映射, 并且保存了 Volume 的可读写性质.
+的映射, 并且保存了 Volume 的可读写性质.
+```
 
-
-
+```
 Leader Master 跟各个 Volume Servers 通过心跳保持连接, 并且可
 
 获取各个 Volume Servers 上的卷信息(增\删\过期等). 再将 Volume
@@ -66,15 +76,13 @@ Leader Master 跟各个 Volume Servers 通过心跳保持连接, 并且可
 的位置信息通过 RPC 方式同步给其余 Master. 当要上传文件时, Leader
 
 Master 还负责分配一个全局唯一且递增的 ID, 作为文件的 ID.
+```
 
 
 
+### Master 接口
 
-master 接口:
-
-
-
-
+```
 /dir/assign
 
 分配 Volume, 即分配一个数据节点和文件id, 之后可以用这个id将数据上传到对应的数据节点节点上去.
@@ -88,9 +96,9 @@ Volume, Data Node 将该新增的 Volume 信息通过 SendHeartbeat 发送给 Le
 Leader Master 通过 KeepConnected 机制将该数据同步给其余 Master Client.从而完成 Volume
 
 的分配.
+```
 
-
-
+```
 /dir/lookup
 
 查找一个 Volume 的 Location, 如果是 Leader Master 则从本地 Topology 获取, 如果是 普通
@@ -98,9 +106,9 @@ Leader Master 通过 KeepConnected 机制将该数据同步给其余 Master Clie
 Master 则从 Master Client 中获取, 当中的数据是通过 KeepConnected 机制从 Leader Master
 
 中得到的。
+```
 
-
-
+```
 /col/delete
 
 删除一个集合 Collection 下的所有 Volume. 从 Leader Master 的 Topology 中获取一个集合的
@@ -116,15 +124,15 @@ Leader Master 上才有该信息, 所以并不用通知其它 Master 关于该�
 Master, Leader Master 会根据收到地信息对比之前该节点中的老数据, 然后计算得到哪些 Volume 是
 
 下线或者上线了的, 即计算增量, 然后 Leader Master 通过 KeepConnected 机制发给其它 Master.
+```
 
-
-
+```
 /vol/grow
 
 新增 Volume, 逻辑 与 /dir/assign 中的扩容操作一致.
+```
 
-
-
+```
 /vol/vacuum
 
 文件空洞压缩, Leader Master 从本地的 VolumeLayout 中获取各个 Volume 的位置 List, 然后
@@ -146,9 +154,9 @@ Volume 不可写. 压缩过程实际是将.idx文件读入到LevelDb中(删除�
 如果期间哪个 Volume Server 压缩失败了, 则向所有 Volume Server 发起 VacuumVolumeCleanup
 
 远程调用, 删除产生的临时文件。
+```
 
-
-
+```
 /submit
 
 通过 Master 提交文件, 首先执行类似 /dir/assign 的功能进行获取文件id和目标 Volume Server
@@ -156,13 +164,14 @@ Volume 不可写. 压缩过程实际是将.idx文件读入到LevelDb中(删除�
 节点的地址, 然后执行数据的提交到目标节点。目标节点向 Leader Master 查询一个 Volume 的位置,
 
 其逻辑类似于 /dir/lookup, 然后再向所有备份节点上传数据, 然后写入本地, 从而完成所有备份机制。
+```
 
 
+### 关键机制
 
-关键机制:
+```
+Leader Master 会在 StartRefreshWritableVolumes 中做三件事情。
 
-
-Leader Master 会在 StartRefreshWritableVolumes 中做两件事情。
 
 1. 遍历本地内存map中的所有 Volume, 如果某个 Volume 的大小超过指定大小, 就会将对应的 Volume
 
@@ -195,7 +204,7 @@ Master Server 发送心跳, 报告 Volume 状态信息; 各 Master 由 Master Cl
 操作 从 Leader Master Server 进行数据的同步. 所以, 当查询一个 Volume id 的具体位置时,  Leader
 
 Master 直接从 本地 的 Topology 中读取, 非 Leader Master 则从本地 Master Client 中获取数据.
-
+```
 
 
 
