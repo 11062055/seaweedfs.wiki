@@ -27,11 +27,10 @@ seaweedfs 是一个应用层的分布式文件系统, 支
 支持多数据中心多机架, 支持数据的异地灾备冗余。
 ```
 
-## 原理
 
-![组织图](https://github.com/11062055/seaweedfs/blob/dev_note/img/deploy.jpeg)
+![](https://github.com/11062055/seaweedfs/blob/dev_note/img/deploy.jpeg)
 
-### 组织
+### 原理
 
 ```
 物理分层。Master Servers -> Volume Servers( DC \ Rack)
