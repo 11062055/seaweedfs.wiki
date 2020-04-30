@@ -339,10 +339,13 @@ EXT:    [Flags(1字节)]
 
 ### 外部依赖
 
-   raft 和 etcd 和 LevelDb
+```
+   Raft 和 etcd 和 LevelDb
+```
 
 ### 特性
 
+```
 1.  Master 之间怎样通信, 怎么保持心跳, 传递什么数据, 怎样保证数据一致性.
 
 2.  Master 和 Volume 之间怎样通信, 怎么保持心跳, 传递什么数据.
@@ -368,13 +371,18 @@ EXT:    [Flags(1字节)]
 12. 损坏文件恢复.(待写)
 
 13. 全内存读取文件缺点.
+```
 
 ## 代码
 
+```
 master 分支 实时 同步, dev_note 分支有详尽中文注释.
+```
 
 ## 扩展
 
+```
 1.  Erasure Code.
 2.  Raft.
 3.  LevelDb.
+```
