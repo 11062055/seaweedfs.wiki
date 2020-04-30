@@ -29,7 +29,7 @@ seaweedfs 是一个应用层的分布式文件系统, 支
 
 ## 原理
 
-[组织](https://github.com/11062055/seaweedfs/blob/dev_note/img/deploy.jpeg)
+![组织图](https://github.com/11062055/seaweedfs/blob/dev_note/img/deploy.jpeg)
 
 ### 组织
 
