@@ -80,7 +80,7 @@ Master 还负责分配一个全局唯一且递增的 ID, 作为文件的 ID.
 
 
 
-### Master 接口
+### Master Server 接口
 
 ```
 /dir/assign
@@ -167,7 +167,7 @@ Volume 不可写. 压缩过程实际是将.idx文件读入到LevelDb中(删除�
 ```
 
 
-### 关键机制
+### Master Server 关键机制
 
 ```
 Leader Master 会在 StartRefreshWritableVolumes 中做三件事情。
@@ -208,58 +208,173 @@ Master 直接从 本地 的 Topology 中读取, 非 Leader Master 则从本地 M
 
 
 
-volume 接口:
+### Volume Server 接口
+
+```
+GET/HEAD /vid/fid/filename  /vid/fid.ext  /vid,fid.ext
 
 
+从 Volume Server 获取一个文件, 其中 fid 格式为 [NeedleId(8字节)][Cookie(8字节)]. 当接收到请求
 
+后, Volume Server 从所有 DiskLocation 中查找看是否有该 Volume, 如果没有, 就向 Master 发起一个
+
+/dir/lookup 请求, 获取具体位置, 然后返回一个 302 跳转给调用方; 如果数据就在该 Volume Server, 就
+
+把数据读出来, 对比 Cookie 和 CheckSum 是否正确, 如果正确就将数据返回给调用方.
+```
+
+```
+DELETE /vid/fid/filename  /vid/fid.ext  /vid,fid.ext
+
+
+删除文件. 当 Volume Server 收到请求后, 从本地读出文件, 并且检查 Cookie 是否相等, 如果相等则将文件
+
+从本地的 Needle Mapper 中删除, 并且往 .dat 文件尾部追加一个 data 为空的 Needle 文件,并且往 .idx
+
+文件中增加一个 size 为无效的记录, 以标志该 Needle 已经被删除了. 所以, 删除文件不进行硬删, 而是软删.
+
+当本地的文件被删除后, 再往其它 Volume Server 发出同样的删除请求, 以删除所有其它的备份文件. 从这里也
+
+能看出, 文件并没有从 .dat 文件中真正删除, 从而会产生垃圾文件, 这就有赖于垃圾回收操作进行空间腾挪压缩.
+```
+
+```
+PUT /vid/fid/filename  /vid/fid.ext  /vid,fid.ext
+
+
+上传文件. 当 Volume Server 收到请求后, 检查文件是否已存在, 并检查 Cookie 和 CheckSum 和 Data 是
+
+否相等, 如果相等则直接返回, 否则往 .dat 文件尾部追加一个 Needle 文件,并且往 .idx 文件中增加一条记录
+
+当本地的文件增加以后, 再往其它 Volume Server 发出同样的写入请求, 以提交所有其它的备份文件. 
+```
+
+### Volume Server 关键机制
+
+```
+总览
+
+
+Volume Server 是文件实际存储的位置, 对文件的组织是按如下格式进行的: 
+
+      Store -> DiskLocations -> Volumes -> Needles
+
+其中 DiskLocations 对应不同的目录, 每个目录中有很多 Volumes, 每个
+
+Volume 实际是一个硬盘文件 .dat, 其中分段保存一批上传的业务文件, 为了
+
+快速定位一个业务文件在 .dat 中的位置, 每个 Volume 对应个 .idx 文件,
+
+用于保存所有业务文件在 .dat 文件中的偏移量和文件大小, 起到了索引的作用.
+
+为加快查询索引速度, Volume Server 启动时会将 .idx 读到 LevelDb 中,
+
+虽然一个业务文件在多个 Volume Server 作为主备, 但各 Volume Server
+
+是对等的, 平等接收外部请求, 当收到上传业务文件后, 会将文件传到其它机器.
+```
+
+```
+心跳
+
+
+Volume Server 和 Master 之间通过 grpc doHeartbeat 心跳保持交互的
+
+通过心跳交互; Volume Server 从 Leader Master 取 VolumeSizeLimit
+
+作为单个 Volume 的大小限制; Leader Master 从 Volume Server 处统计
+
+各 DiskLocation 中的 Volume 总数, 最大的文件 Key Id, .dat 文件大小,
+
+FileCount DeleteCount DeletedSize 这类指标数据;Volume Server 会
+
+周期性地向 Leader Master 报告这类数据, 同时当有新 Volume 增加, 或者
+
+删除, 或者过期回收的时候, 也会向 Leader Master 报告该类数据, 这样一来
+
+Leader Master 就会获得哪些 Volume 分布在哪些 Volume Server, 并对各
+
+Volume Server 的状态有感知.
+```
+
+```
+空间回收
+
+
+由于 Needle 的删除是已追加的方式进行软删除的, 所以 .dat 文件中可能会存在
+
+已删除的文件, 所以超过一定比例后就需要回收进行空间压缩. 压缩的过程实际是将
+
+.idx 文件读取到 LevelDb 中, 并且将已经删除和过期的文件过滤, 并且将其输出
+
+到临时 .idx 的拷贝文件 .cpx 中去, 并且按其中的记录读取 .dat 文件中对应的
+
+数据输出到 .cpd 文件中去. 执行完上述复制压缩过程之后, 再进行 Commit, 将
+
+刚才生成的 .cpx 和 .cpd 文件 rename 成 .idx 和 .dat 文件.如果这个间隔
+
+中产生了有新的 Needle, 则将新产生的 Needle 追加到新生成的文件的尾部.
+```
+
+```
+Needle 格式
+
+
+Needle业务文件在 .dat 文件中存储的格式分三部分: [Header][Data][EXT]
+
+各部分的组织如下:
+
+Header: [Cookie(4字节)][NeedleId(8字节)][DataSize(4字节)]
+Data:   [Data][CheckSum(4字节)][LastAppendNs(4字节)][Padding]
+EXT:    [Flags(1字节)]
+        [NameSize(1字节)][Name]
+        [MimeSize(1字节)][Mime]
+        [LastModified(5字节)]
+        [TTL:Count(1字节)][TTL:Unit(1字节)]
+        [PairsSize(2字节)][Pairs] 
+
+其中 Name 到 Pairs 字段是可选的, 由 Flags 字段的相应位标志有没有该字段
+```
 
 
 ### 外部依赖
 
-   raft 和 etcd 和 leveldb 和 grpc 和 protobuffer 和 kafka 等
+   raft 和 etcd 和 LevelDb
 
-### 关键流程(待写)
+### 特性
 
-怎样选取 leader master
+1.  Master 之间怎样通信, 怎么保持心跳, 传递什么数据, 怎样保证数据一致性.
 
-master 之间怎样通信, 怎么保持心跳, 传递什么数据, 怎样保证数据一致性
+2.  Master 和 Volume 之间怎样通信, 怎么保持心跳, 传递什么数据.
 
-master volume 之间怎样通信, 怎么保持心跳, 传递什么数据
+3.  怎样扩容，或者分配 Volume Bucket.
 
-怎样扩容，或者分配volume bucket.
+4.  怎样进行垃圾回收(磁盘碎片回收\复制).
 
-怎样进行垃圾回收(磁盘碎片回收\复制)
+5.  数据增删查改.
 
-增删查改
+6.  副本机制\数据损坏\节点动态上下线.
 
-副本机制\数据损坏\节点动态上下线
+7.  支持远端存储备份 IsRemote.(待写)
 
-支持远端存储备份 IsRemote( 。
+8.  图片缩放.()
 
-图片缩放。
+9.  分块存储和下载.(待写)
 
-分块存储。
+10. Kafka 异步实时备份.(待写)
 
-Redirect重定向。
+11. Erasure Code 支持多个节点失效恢复, n + m 中任意 m 份失效, 冗余度为 1.x.(待写)
 
-全内存的优缺点。
+12. 损坏文件恢复.(待写)
 
-kafka异步实时备份。
-
-erasure code 支持多个节点失效恢复, n + m 中任意 m 份失效, 冗余度为 1.x。
-
-失败的文件怎么恢复。
+13. 全内存读取文件缺点.
 
 ## 代码
 
-### master 相关
+master 分支 实时 同步, dev_note 分支有详尽中文注释.
 
-所涉及命令 ./weed master
+## 扩展
 
-代码注释见: [这里](https://github.com/11062055/seaweedfs/commit/85d0d9fb54d77dde56a883ab286c08e86e0e817a)
-
-### volume 相关
-
-所涉及命令 ./weed volume
-
-代码注释见: [这里](https://github.com/11062055/seaweedfs/commit/d8c6191162fe4a8197212476aa82990547593ce1)
+1.  Erasure Code.
+2.  Raft.
+3.  LevelDb.
