@@ -29,10 +29,9 @@ seaweedfs 是一个应用层的分布式文件系统, 支
 
 ## 原理
 
-```
-```
+[组织](https://github.com/11062055/seaweedfs/blob/dev_note/img/deploy.jpeg)
 
-### 部署
+### 组织
 
 ```
 物理分层。Master Servers -> Volume Servers( DC \ Rack)
